@@ -1,0 +1,38 @@
+[project]
+name = "stop-switch"
+version = "0.1.0"
+description = "A stop switch for a high-risk AI system: an observer, a gate and a suspension the database enforces. Built for Article 26(5) of the EU AI Act."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
+
+[project.optional-dependencies]
+azure = [
+    "openai>=1.60",
+    "azure-identity>=1.19",
+    "aiohttp>=3.10",
+    "psycopg[binary]>=3.2",
+]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "psycopg[binary]>=3.2",
+]
+
+[project.scripts]
+stopswitch = "stopswitch.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stopswitch"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

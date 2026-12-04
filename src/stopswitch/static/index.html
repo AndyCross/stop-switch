@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop switch</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d1117; --fg:#e6edf3; --mut:#8b949e; --run:#2ea043; --stop:#da3633; --line:#30363d; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:960px; margin:0 auto; padding:24px; }
+  .state { display:flex; align-items:center; gap:24px; padding:24px; border:1px solid var(--line); border-radius:8px; }
+  .state b { font-size:32px; letter-spacing:.04em; }
+  .RUNNING b { color:var(--run); } .PAUSED b { color:var(--stop); }
+  .meta { color:var(--mut); flex:1; }
+  button.stop { font:700 20px system-ui; padding:18px 36px; border:0; border-radius:8px; background:var(--stop); color:#fff; cursor:pointer; }
+  button.stop:disabled { opacity:.4; cursor:default; }
+  form.resume { display:flex; gap:8px; margin-top:12px; }
+  form.resume input { flex:1; padding:8px; background:#161b22; color:var(--fg); border:1px solid var(--line); border-radius:6px; }
+  form.resume button { padding:8px 14px; }
+  [hidden] { display:none !important; }
+  h2 { font-size:16px; margin:28px 0 8px; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .note { color:var(--mut); font-size:13px; }
+  pre { white-space:pre-wrap; margin:0; font-size:12px; color:var(--mut); }
+</style>
+</head>
+<body>
+<main>
+  <div id="state" class="state"><b>…</b><div class="meta"></div>
+    <button class="stop" id="stop" disabled>STOP</button></div>
+  <form class="resume" id="resume" hidden>
+    <input id="reason" placeholder="Why it is safe to restart (recorded with your name)" required>
+    <button>Restart</button>
+  </form>
+  <p class="note" id="you"></p>
+
+  <h2>Incidents</h2><table id="incidents"></table>
+  <h2>Recommendations (the only output)</h2><table id="recs"></table>
+  <h2>Decided by a person</h2><table id="manual"></table>
+  <h2>Switch log</h2><table id="events"></table>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const t = s => s ? String(s).slice(0, 10) + " " + String(s).slice(11, 19) + " UTC" : "";
+const rows = (el, head, items, cells) => {
+  el.innerHTML = "<tr>" + head.map(h => `<th>${h}</th>`).join("") + "</tr>" +
+    (items.length ? items.map(i => "<tr>" + cells(i).map(c => `<td>${c}</td>`).join("") + "</tr>").join("")
+                  : `<tr><td colspan="${head.length}" class="note">none</td></tr>`);
+};
+async function post(url, body) {
+  const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)});
+  if (!r.ok) alert((await r.json()).detail || r.statusText);
+  load();
+}
+async function load() {
+  const [s, inc, recs, man, ev] = await Promise.all(
+    ["/api/status","/api/incidents","/api/recommendations","/api/manual","/api/events"].map(u => fetch(u).then(r => r.json())));
+  $("state").className = "state " + s.state;
+  $("state").querySelector("b").textContent = s.state;
+  $("state").querySelector(".meta").innerHTML = `run ${s.epoch} · ${esc(s.changed_by)} · ${esc(s.reason)}<br>${t(s.changed_at)}`;
+  $("stop").disabled = !(s.operator && s.state === "RUNNING");
+  $("resume").hidden = !(s.operator && s.state === "PAUSED");
+  $("you").textContent = s.you ? `Signed in as ${s.you}${s.operator ? ", a named operator" : ", not a named operator"}.` : "Not signed in.";
+  rows($("incidents"), ["opened", "why", "owner", "reports", "already out"], inc.slice().reverse(), i => [
+    t(i.opened_at), esc(i.reason) + (i.finding ? `<pre>${esc(i.finding.evidence)}</pre>` : ""), esc(i.owner),
+    i.notices.map(n => `${esc(n.to)}: <b>${esc(n.status)}</b><br><span class="note">${esc(n.contact)}</span>`).join("<br>"),
+    i.published_in_run.map(p => esc(p.case_id)).join(", ") || "none"]);
+  rows($("recs"), ["case", "run", "recommendation", "published"], recs, r => [esc(r.case_id), r.epoch, esc(r.recommendation), t(r.published_at)]);
+  rows($("manual"), ["case", "why", "at"], man, m => [esc(m.case_id), esc(m.reason), t(m.at)]);
+  rows($("events"), ["at", "action", "who", "why", "run"], ev.slice().reverse(), e => [t(e.at), e.action, esc(e.actor), esc(e.reason), `${e.epoch_before} → ${e.epoch_after}`]);
+}
+$("stop").onclick = () => confirm("Suspend the system? No AI recommendation will leave until someone restarts it.") && post("/api/stop", {reason: "Stop button"});
+$("resume").onsubmit = e => { e.preventDefault(); post("/api/resume", {reason: $("reason").value}); };
+load(); setInterval(load, 3000);
+</script>
+</body>
+</html>
